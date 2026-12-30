@@ -1,0 +1,16 @@
+{
+  "name": "pulsechat-frontend",
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "astro": "^5.8.0",
+    "socket.io-client": "^4.8.1",
+    "tailwindcss": "^4.1.7"
+  }
+}

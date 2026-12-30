@@ -1,0 +1,258 @@
+---
+import '../styles/global.css';
+
+const rooms = [
+  { id: 'general', name: 'General', desc: 'Conversación abierta' },
+  { id: 'frontend', name: 'Frontend', desc: 'React, Vue, Svelte, Astro' },
+  { id: 'backend', name: 'Backend', desc: 'Node.js, APIs, GraphQL' },
+  { id: 'devops', name: 'DevOps', desc: 'Docker, Kubernetes, Cloud' },
+  { id: 'ia', name: 'IA & LLMs', desc: 'Agentes y modelos IA' },
+];
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PulseChat — Real-Time Chat (Astro + Socket.io)</title>
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased">
+    <div class="flex h-screen flex-col">
+      <!-- Top Header -->
+      <header class="border-b border-slate-800 bg-slate-900/80 px-4 py-3 backdrop-blur sm:px-6">
+        <div class="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-fuchsia-600 text-sm font-bold text-white shadow-lg shadow-fuchsia-600/25">
+              PC
+            </div>
+            <div>
+              <h1 class="text-lg font-bold tracking-tight text-white">PulseChat</h1>
+              <p class="hidden text-xs text-slate-400 sm:block">
+                Astro + Tailwind CSS · Socket.io Real-Time WebSockets
+              </p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <input
+              id="username-input"
+              type="text"
+              value="Antonela"
+              placeholder="Tu nombre"
+              class="w-32 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-white outline-none focus:border-fuchsia-500 sm:w-40"
+            />
+            <span
+              id="conn-badge"
+              class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300"
+            >
+              <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
+              Conectando...
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Chat Workspace -->
+      <div class="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col md:flex-row">
+        <!-- Rooms Sidebar -->
+        <aside class="border-b border-slate-800 bg-slate-900/40 p-3 md:w-64 md:border-b-0 md:border-r">
+          <p class="mb-2 hidden px-2 text-xs font-semibold uppercase tracking-wider text-slate-400 md:block">
+            Salas en vivo
+          </p>
+          <div id="rooms-list" class="flex gap-2 overflow-x-auto md:flex-col md:gap-1">
+            {
+              rooms.map((room, idx) => (
+                <button
+                  data-room={room.id}
+                  data-room-name={room.name}
+                  class={`room-btn shrink-0 rounded-xl border px-3 py-2 text-left transition ${
+                    idx === 0
+                      ? 'border-fuchsia-500/40 bg-fuchsia-600/20 text-fuchsia-200'
+                      : 'border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-white'
+                  }`}
+                >
+                  <p class="text-sm font-semibold"># {room.name}</p>
+                  <p class="hidden text-[11px] text-slate-400 md:block">{room.desc}</p>
+                </button>
+              ))
+            }
+          </div>
+        </aside>
+
+        <!-- Main Messages Area -->
+        <main class="flex min-h-0 flex-1 flex-col">
+          <div class="flex items-center justify-between border-b border-slate-800/80 px-5 py-3">
+            <h2 id="active-room-title" class="text-sm font-bold text-white"># General</h2>
+            <span id="online-count" class="text-xs text-slate-400">1 en línea</span>
+          </div>
+
+          <div id="messages-container" class="flex-1 space-y-3 overflow-y-auto p-5"></div>
+
+          <div id="typing-indicator" class="h-5 px-5 text-xs italic text-fuchsia-300"></div>
+
+          <form id="chat-form" class="border-t border-slate-800 bg-slate-900/50 p-4">
+            <div class="flex gap-2.5">
+              <input
+                id="message-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Escribe un mensaje en tiempo real..."
+                class="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-4 py-2.5 text-sm text-white placeholder-slate-500 outline-none focus:border-fuchsia-500"
+              />
+              <button
+                type="submit"
+                class="rounded-xl bg-fuchsia-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-fuchsia-500"
+              >
+                Enviar
+              </button>
+            </div>
+          </form>
+        </main>
+      </div>
+    </div>
+
+    <script>
+      import { io } from 'socket.io-client';
+
+      interface ChatMessage {
+        id: string;
+        room: string;
+        author: string;
+        text: string;
+        timestamp: string;
+      }
+
+      const SOCKET_URL = import.meta.env.PUBLIC_SOCKET_URL || 'http://localhost:4004';
+      const socket = io(SOCKET_URL);
+
+      let activeRoom = 'general';
+      let typingTimeout: ReturnType<typeof setTimeout> | null = null;
+
+      const usernameInput = document.getElementById('username-input') as HTMLInputElement;
+      const messageInput = document.getElementById('message-input') as HTMLInputElement;
+      const messagesContainer = document.getElementById('messages-container') as HTMLDivElement;
+      const connBadge = document.getElementById('conn-badge') as HTMLSpanElement;
+      const activeRoomTitle = document.getElementById('active-room-title') as HTMLHeadingElement;
+      const onlineCountEl = document.getElementById('online-count') as HTMLSpanElement;
+      const typingEl = document.getElementById('typing-indicator') as HTMLDivElement;
+      const chatForm = document.getElementById('chat-form') as HTMLFormElement;
+      const roomButtons = document.querySelectorAll<HTMLButtonElement>('.room-btn');
+
+      function renderMessage(msg: ChatMessage) {
+        const isMe = msg.author.toLowerCase() === (usernameInput.value.trim() || 'Antonela').toLowerCase();
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'}`;
+
+        const time = new Date(msg.timestamp).toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        const bubble = document.createElement('div');
+        bubble.className = `max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${
+          isMe
+            ? 'bg-fuchsia-600 text-white'
+            : 'border border-slate-800 bg-slate-900 text-slate-100'
+        }`;
+
+        const header = document.createElement('div');
+        header.className = 'mb-1 flex items-center gap-2 text-[11px] opacity-75';
+        header.textContent = `${msg.author} · ${time}`;
+
+        const body = document.createElement('p');
+        body.textContent = msg.text;
+
+        bubble.appendChild(header);
+        bubble.appendChild(body);
+        wrapper.appendChild(bubble);
+        messagesContainer.appendChild(wrapper);
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+      }
+
+      function joinRoom(roomId: string, roomName: string) {
+        activeRoom = roomId;
+        activeRoomTitle.textContent = `# ${roomName}`;
+        messagesContainer.innerHTML = '';
+        typingEl.textContent = '';
+
+        roomButtons.forEach((btn) => {
+          const isSelected = btn.dataset.room === roomId;
+          btn.className = `room-btn shrink-0 rounded-xl border px-3 py-2 text-left transition ${
+            isSelected
+              ? 'border-fuchsia-500/40 bg-fuchsia-600/20 text-fuchsia-200'
+              : 'border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-white'
+          }`;
+        });
+
+        socket.emit('join_room', {
+          room: roomId,
+          username: usernameInput.value.trim() || 'Antonela',
+        });
+      }
+
+      roomButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          joinRoom(btn.dataset.room || 'general', btn.dataset.roomName || 'General');
+        });
+      });
+
+      socket.on('connect', () => {
+        connBadge.className =
+          'inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300';
+        connBadge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>En vivo';
+        joinRoom(activeRoom, activeRoomTitle.textContent?.replace('# ', '') || 'General');
+      });
+
+      socket.on('disconnect', () => {
+        connBadge.className =
+          'inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300';
+        connBadge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-rose-400"></span>Desconectado';
+      });
+
+      socket.on('room_history', (payload: { room: string; messages: ChatMessage[] }) => {
+        if (payload.room !== activeRoom) return;
+        messagesContainer.innerHTML = '';
+        payload.messages.forEach(renderMessage);
+      });
+
+      socket.on('receive_message', (msg: ChatMessage) => {
+        if (msg.room !== activeRoom) return;
+        typingEl.textContent = '';
+        renderMessage(msg);
+      });
+
+      socket.on('room_users', (payload: { room: string; onlineCount: number }) => {
+        if (payload.room !== activeRoom) return;
+        onlineCountEl.textContent = `${payload.onlineCount} en línea`;
+      });
+
+      socket.on('user_typing', (payload: { username: string }) => {
+        typingEl.textContent = `${payload.username} está escribiendo...`;
+        if (typingTimeout) clearTimeout(typingTimeout);
+        typingTimeout = setTimeout(() => {
+          typingEl.textContent = '';
+        }, 1800);
+      });
+
+      messageInput.addEventListener('input', () => {
+        socket.emit('typing', {
+          room: activeRoom,
+          username: usernameInput.value.trim() || 'Antonela',
+        });
+      });
+
+      chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = messageInput.value.trim();
+        if (!text) return;
+        socket.emit('send_message', {
+          room: activeRoom,
+          author: usernameInput.value.trim() || 'Antonela',
+          text,
+        });
+        messageInput.value = '';
+      });
+    </script>
+  </body>
+</html>
